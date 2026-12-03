@@ -72,16 +72,22 @@
             },
           ],
         },
-        // Next.js build output (usually already cached on Vercel, but explicit is fine)
-        {
-          source: '/_next/static/:path*',
-          headers: [
-            {
-              key: 'Cache-Control',
-              value: 'public, max-age=31536000, immutable',
-            },
-          ],
-        },
+        // Next.js build output (usually already cached on Vercel, but explicit is fine).
+        // Production only: in `next dev` chunk URLs stay the same when their content changes,
+        // so "immutable" would make the browser keep showing old code and text.
+        ...(process.env.NODE_ENV === 'production'
+          ? [
+              {
+                source: '/_next/static/:path*',
+                headers: [
+                  {
+                    key: 'Cache-Control',
+                    value: 'public, max-age=31536000, immutable',
+                  },
+                ],
+              },
+            ]
+          : []),
         {
           source: '/images/:path*',
           headers: [

@@ -200,7 +200,10 @@
     "congratulations": "અભિનંદન!",
     "recoverCostMessage": "તમે માત્ર",
     "months": "મહિનામાં નવી સિસ્ટમની કિંમત પાછી મેળવી શકો છો",
-    "fewMonths": "થોડા મહિનામાં"
+    "fewMonths": "થોડા મહિનામાં",
+    "downloadCalculatedSavings": "ગણતરી કરેલી બચત ડાઉનલોડ કરો",
+    "preparing": "તૈયાર થઈ રહ્યું છે…",
+    "downloadError": "ફાઇલ બનાવી શકાઈ નહીં. કૃપા કરીને ફરી પ્રયાસ કરો."
   },
   "testimonials": {
     "title": "અમારા ગ્રાહકો શું કહે છે",

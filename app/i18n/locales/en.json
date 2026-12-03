@@ -200,7 +200,10 @@
     "congratulations": "Congratulations!",
     "recoverCostMessage": "You can recover the cost of new system in just",
     "months": "months",
-    "fewMonths": "few months"
+    "fewMonths": "few months",
+    "downloadCalculatedSavings": "Download Calculated Savings",
+    "preparing": "Preparing…",
+    "downloadError": "Could not create the file. Please try again."
   },
   "testimonials": {
     "title": "What Our Clients Say",

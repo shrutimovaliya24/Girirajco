@@ -5,9 +5,11 @@ import Icon from './Icon';
 import { useTranslation } from '../hooks/useTranslation';
 import { useScrollAnimation } from '../hooks/useScrollAnimation';
 import { gpbModels } from '../products/gpb-models';
+import FuelResultSheet, { type FuelResultSheetData } from './fuel-calculator/FuelResultSheet';
+import { downloadFuelResultImage } from './fuel-calculator/download-result';
 
 export default function FuelSavingsCalculator() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [selectedFuel, setSelectedFuel] = useState('Diesel');
   const [fuelUsage, setFuelUsage] = useState('');
   const [fuelRate, setFuelRate] = useState('');
@@ -16,6 +18,10 @@ export default function FuelSavingsCalculator() {
   const [showResults, setShowResults] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const resultSheetRef = useRef<HTMLDivElement>(null);
+  const [calculatedAt, setCalculatedAt] = useState<Date | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState(false);
   const { ref: sectionRef, isVisible: sectionVisible } = useScrollAnimation({ threshold: 0.2 });
   const { ref: titleRef, isVisible: titleVisible } = useScrollAnimation({ threshold: 0.2 });
   const { ref: formRef, isVisible: formVisible } = useScrollAnimation({ threshold: 0.2 });
@@ -253,6 +259,8 @@ export default function FuelSavingsCalculator() {
     // Only show results when calculate button is clicked and required fields are filled
     if (fuelUsage && operatingHours && fuelRate) {
       setShowResults(true);
+      setCalculatedAt(new Date());
+      setDownloadError(false);
     } else {
       setShowResults(false);
     }
@@ -262,6 +270,74 @@ export default function FuelSavingsCalculator() {
   useEffect(() => {
     setShowResults(false);
   }, [selectedFuel, fuelUsage, fuelRate, operatingHours]);
+
+  // Table text, shared by the on-screen table and the downloaded image/PDF so they always match.
+  const usageUnitLabel = fuelUsageUnits[selectedFuel] || String(t('fuelCalculator.fuelUsageUnit'));
+  const pelletUsageUnitLabel = String(t('fuelCalculator.fuelUsageUnit'));
+  const resultText = {
+    calorificValue: fuelCalorificValues[selectedFuel] ? `${fuelCalorificValues[selectedFuel].value.toLocaleString()} (${fuelCalorificValues[selectedFuel].unit})` : '-',
+    pelletCalorificValue: `4100 ${String(t('fuelCalculator.calorificValueUnit'))}`,
+    fuelUsage: fuelUsage ? `${fuelUsage} (${usageUnitLabel})` : `- (${usageUnitLabel})`,
+    pelletUsage: woodPelletsUsage !== null ? `${woodPelletsUsage.toFixed(2)} ${pelletUsageUnitLabel}` : `- ${pelletUsageUnitLabel}`,
+    fuelCost: fuelCostPerHour !== null ? `₹ ${fuelCostPerHour.toLocaleString()}` : '₹',
+    pelletCost: woodPelletsCostPerHour !== null ? `₹ ${woodPelletsCostPerHour.toFixed(2)}` : '₹ -',
+    savingPerHour: fuelCostSavingPerHour !== null ? `₹ ${fuelCostSavingPerHour.toFixed(2)}` : '₹ -',
+    savingPerMonth: fuelCostSavingPerMonth !== null ? `₹ ${fuelCostSavingPerMonth.toFixed(2)}` : '₹ -',
+    savingPerYear: fuelCostSavingPerYear !== null ? `₹ ${fuelCostSavingPerYear.toFixed(2)}` : '₹ -',
+    model: selectedModel || '-',
+    maxHeatOutput: maxHeatCapacity || '-',
+  };
+
+  // Downloads are offered only for a calculated result; editing any input hides them again (showResults resets).
+  const language = i18n.resolvedLanguage || i18n.language || 'en';
+  const canDownload = showResults && !operatingHoursError && calculatedAt !== null;
+  const isCustomizedModel = selectedModel === String(t('fuelCalculator.contactForCustomizedModel'));
+  const resultSheet: FuelResultSheetData | null =
+    canDownload && calculatedAt
+      ? {
+          lang: language,
+          title: String(t('fuelCalculator.title')),
+          date: calculatedAt.toLocaleDateString(language.startsWith('gu') ? 'gu-IN' : 'en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
+          inputs: [
+            { label: String(t('fuelCalculator.selectFuel')), value: fuelOptions.find((f) => f.value === selectedFuel)?.label || selectedFuel },
+            { label: String(t('fuelCalculator.currentFuelRate')), value: `₹ ${fuelRate}` },
+            { label: String(t('fuelCalculator.fuelUsagePerHour')), value: resultText.fuelUsage },
+            { label: String(t('fuelCalculator.operatingHoursPerDay')), value: operatingHours },
+          ],
+          header: [String(t('fuelCalculator.fuel')), selectedFuel, String(t('fuelCalculator.woodPellets'))],
+          rows: [
+            { label: String(t('fuelCalculator.calorificValue')), values: [resultText.calorificValue, resultText.pelletCalorificValue] },
+            { label: String(t('fuelCalculator.fuelUsagePerHourTable')), values: [resultText.fuelUsage, resultText.pelletUsage] },
+            { label: String(t('fuelCalculator.fuelCostPerHour')), values: [resultText.fuelCost, resultText.pelletCost] },
+            { label: String(t('fuelCalculator.fuelCostSavingPerHour')), values: [resultText.savingPerHour] },
+            { label: String(t('fuelCalculator.fuelCostSavingPerMonth')), values: [resultText.savingPerMonth] },
+            { label: String(t('fuelCalculator.fuelCostSavingPerYear')), values: [resultText.savingPerYear] },
+            { label: String(t('fuelCalculator.model')), values: [resultText.model] },
+            { label: String(t('fuelCalculator.maxHeatOutput')), values: [resultText.maxHeatOutput] },
+          ],
+          message: {
+            congratulations: String(t('fuelCalculator.congratulations')),
+            text: String(t('fuelCalculator.recoverCostMessage')),
+            highlight: isCustomizedModel ? String(t('fuelCalculator.fewMonths')) : String(paybackMonths),
+            suffix: isCustomizedModel ? '' : ` ${String(t('fuelCalculator.months'))}`,
+          },
+          website: 'girirajco.com',
+        }
+      : null;
+
+  const handleDownload = async () => {
+    if (!resultSheetRef.current || !calculatedAt || downloading) return;
+    setDownloading(true);
+    setDownloadError(false);
+    try {
+      await downloadFuelResultImage(resultSheetRef.current, { fuel: selectedFuel, date: calculatedAt });
+    } catch (error) {
+      console.error('Fuel result download failed', error);
+      setDownloadError(true);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <section ref={sectionRef} id="fuel-savings-calculator" className="relative w-full bg-white py-4 sm:py-5 md:py-8 lg:py-8 xl:py-10">
@@ -437,19 +513,19 @@ export default function FuelSavingsCalculator() {
                   <tr className="border-b border-green-200">
                     <td className="px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 border-r-2" style={{ borderColor: '#5FAA3F' }}>{String(t('fuelCalculator.calorificValue'))}</td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700 border-r-2" style={{ borderColor: '#5FAA3F' }}>
-                      {fuelCalorificValues[selectedFuel] ? `${fuelCalorificValues[selectedFuel].value.toLocaleString()} (${fuelCalorificValues[selectedFuel].unit})` : '-'}
+                      {resultText.calorificValue}
                     </td>
-                    <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700">4100 {String(t('fuelCalculator.calorificValueUnit'))}</td>
+                    <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700">{resultText.pelletCalorificValue}</td>
                   </tr>
 
                   {/* Fuel Usage Per Hour */}
                   <tr className="border-b border-green-200">
                     <td className="px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 border-r-2" style={{ borderColor: '#5FAA3F' }}>{String(t('fuelCalculator.fuelUsagePerHourTable'))}</td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700 border-r-2" style={{ borderColor: '#5FAA3F' }}>
-                      {fuelUsage ? `${fuelUsage} (${fuelUsageUnits[selectedFuel] || String(t('fuelCalculator.fuelUsageUnit'))})` : `- (${fuelUsageUnits[selectedFuel] || String(t('fuelCalculator.fuelUsageUnit'))})`}
+                      {resultText.fuelUsage}
                     </td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700">
-                      {woodPelletsUsage !== null ? `${woodPelletsUsage.toFixed(2)} ${String(t('fuelCalculator.fuelUsageUnit'))}` : `- ${String(t('fuelCalculator.fuelUsageUnit'))}`}
+                      {resultText.pelletUsage}
                     </td>
                   </tr>
 
@@ -457,10 +533,10 @@ export default function FuelSavingsCalculator() {
                   <tr className="border-b border-green-200">
                     <td className="px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 border-r-2" style={{ borderColor: '#5FAA3F' }}>{String(t('fuelCalculator.fuelCostPerHour'))}</td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700 border-r-2" style={{ borderColor: '#5FAA3F' }}>
-                      {fuelCostPerHour !== null ? `₹ ${fuelCostPerHour.toLocaleString()}` : '₹'}
+                      {resultText.fuelCost}
                     </td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700">
-                      {woodPelletsCostPerHour !== null ? `₹ ${woodPelletsCostPerHour.toFixed(2)}` : '₹ -'}
+                      {resultText.pelletCost}
                     </td>
                   </tr>
 
@@ -468,7 +544,7 @@ export default function FuelSavingsCalculator() {
                   <tr className="border-b border-green-200">
                     <td className="px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 border-r-2" style={{ borderColor: '#5FAA3F' }}>{String(t('fuelCalculator.fuelCostSavingPerHour'))}</td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700" colSpan={2}>
-                      {fuelCostSavingPerHour !== null ? `₹ ${fuelCostSavingPerHour.toFixed(2)}` : '₹ -'}
+                      {resultText.savingPerHour}
                     </td>
                   </tr>
 
@@ -476,7 +552,7 @@ export default function FuelSavingsCalculator() {
                   <tr className="border-b border-green-200">
                     <td className="px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 border-r-2" style={{ borderColor: '#5FAA3F' }}>{String(t('fuelCalculator.fuelCostSavingPerMonth'))}</td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700" colSpan={2}>
-                      {fuelCostSavingPerMonth !== null ? `₹ ${fuelCostSavingPerMonth.toFixed(2)}` : '₹ -'}
+                      {resultText.savingPerMonth}
                     </td>
                   </tr>
 
@@ -484,7 +560,7 @@ export default function FuelSavingsCalculator() {
                   <tr className="border-b border-green-200">
                     <td className="px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 border-r-2" style={{ borderColor: '#5FAA3F' }}>{String(t('fuelCalculator.fuelCostSavingPerYear'))}</td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700" colSpan={2}>
-                      {fuelCostSavingPerYear !== null ? `₹ ${fuelCostSavingPerYear.toFixed(2)}` : '₹ -'}
+                      {resultText.savingPerYear}
                     </td>
                   </tr>
 
@@ -492,7 +568,7 @@ export default function FuelSavingsCalculator() {
                   <tr className="border-b border-green-200">
                     <td className="px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 border-r-2" style={{ borderColor: '#5FAA3F' }}>{String(t('fuelCalculator.model'))}</td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700" colSpan={2}>
-                      {selectedModel || '-'}
+                      {resultText.model}
                     </td>
                   </tr>
 
@@ -500,7 +576,7 @@ export default function FuelSavingsCalculator() {
                   <tr>
                     <td className="px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 border-r-2" style={{ borderColor: '#5FAA3F' }}>{String(t('fuelCalculator.maxHeatOutput'))}</td>
                     <td className="px-4 py-3 text-center text-xs sm:text-sm text-gray-700" colSpan={2}>
-                      {maxHeatCapacity || '-'}
+                      {resultText.maxHeatOutput}
                     </td>
                   </tr>
                 </tbody>
@@ -532,9 +608,37 @@ export default function FuelSavingsCalculator() {
                 </div>
               </div>
             )}
+
+            {/* Download button */}
+            {canDownload && (
+              <div className="px-3 sm:px-4 py-3 sm:py-4 flex flex-col items-center">
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  disabled={downloading}
+                  className="flex items-center justify-center gap-2 w-full sm:w-auto sm:min-w-[320px] px-6 py-3 rounded-lg text-white font-semibold text-sm min-h-[44px] shadow-md transition-all duration-200 hover:shadow-lg disabled:opacity-60 disabled:cursor-wait"
+                  style={{ background: 'linear-gradient(90deg, #5FAA3F, #2E7D32)', fontFamily: 'var(--font-poppins), Poppins, sans-serif' }}
+                >
+                  <Icon name="download" className="w-4 h-4" />
+                  {downloading ? String(t('fuelCalculator.preparing')) : String(t('fuelCalculator.downloadCalculatedSavings'))}
+                </button>
+                {downloadError && (
+                  <p role="alert" className="mt-2 text-xs sm:text-sm text-red-600" style={{ fontFamily: 'var(--font-inter), Inter, sans-serif' }}>
+                    {String(t('fuelCalculator.downloadError'))}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Off-screen layout used only to create the downloaded image/PDF */}
+      {resultSheet && (
+        <div aria-hidden="true" inert style={{ position: 'fixed', left: -20000, top: 0, pointerEvents: 'none' }}>
+          <FuelResultSheet ref={resultSheetRef} data={resultSheet} />
+        </div>
+      )}
     </section>
   );
 }
